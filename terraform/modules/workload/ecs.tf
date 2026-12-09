@@ -135,9 +135,39 @@ data "aws_iam_policy_document" "orders" {
   }
 }
 
-module "service" {
+# Service Connect gives a task the names of the services that exist when it starts,
+# so services are created in call order: callees first, then their callers.
+#   1. catalog, cart, orders (call nobody)   2. checkout (calls orders)   3. ui (calls all)
+locals {
+  service_inputs = {
+    for svc, cfg in local.services : svc => {
+      image                 = "${data.aws_ssm_parameter.ecr[svc].insecure_value}:${var.service_versions[svc]}"
+      ecr_repository_arn    = "arn:${local.partition}:ecr:${local.region}:${local.account_id}:repository/retail-store/${svc}"
+      sizing                = var.service_sizing[svc]
+      environment_variables = local.service_environment[svc]
+      secrets               = local.service_secrets[svc]
+      secret_arns           = local.service_secret_arns[svc]
+      task_policy_json      = local.service_task_policy[svc]
+      health_check_path     = cfg.health_check_path
+      start_period          = cfg.start_period
+      security_group_id     = aws_security_group.service[svc].id
+      target_group_arn      = svc == "ui" ? aws_lb_target_group.ui.arn : null
+    }
+  }
+
+  service_tiers = {
+    backend  = ["catalog", "cart", "orders"]
+    checkout = ["checkout"]
+    frontend = ["ui"]
+  }
+
+  # All services, whichever tier created them (alarms, outputs).
+  service_modules = merge(module.backend, module.checkout, module.frontend)
+}
+
+module "backend" {
   source   = "../ecs-service"
-  for_each = local.services
+  for_each = { for svc in local.service_tiers.backend : svc => local.service_inputs[svc] }
 
   service      = each.key
   environment  = var.environment
@@ -149,29 +179,123 @@ module "service" {
   cluster_name  = aws_ecs_cluster.this.name
   namespace_arn = aws_service_discovery_http_namespace.this.arn
 
-  image              = "${data.aws_ssm_parameter.ecr[each.key].insecure_value}:${var.service_versions[each.key]}"
-  ecr_repository_arn = "arn:${local.partition}:ecr:${local.region}:${local.account_id}:repository/retail-store/${each.key}"
+  image              = each.value.image
+  ecr_repository_arn = each.value.ecr_repository_arn
+  cpu                = each.value.sizing.cpu
+  memory             = each.value.sizing.memory
+  desired_count      = each.value.sizing.desired_count
+  max_count          = each.value.sizing.max_count
 
-  cpu           = var.service_sizing[each.key].cpu
-  memory        = var.service_sizing[each.key].memory
-  desired_count = var.service_sizing[each.key].desired_count
-  max_count     = var.service_sizing[each.key].max_count
-
-  environment_variables = local.service_environment[each.key]
-  secrets               = local.service_secrets[each.key]
-  secret_arns           = local.service_secret_arns[each.key]
-  task_policy_json      = local.service_task_policy[each.key]
-
+  environment_variables     = each.value.environment_variables
+  secrets                   = each.value.secrets
+  secret_arns               = each.value.secret_arns
+  task_policy_json          = each.value.task_policy_json
   health_check_path         = each.value.health_check_path
   health_check_start_period = each.value.start_period
 
-  subnet_ids        = local.app_subnet_ids
-  security_group_id = aws_security_group.service[each.key].id
-  target_group_arn  = each.key == "ui" ? aws_lb_target_group.ui.arn : null
+  subnet_ids            = local.app_subnet_ids
+  security_group_id     = each.value.security_group_id
+  target_group_arn      = each.value.target_group_arn
+  kms_key_arn           = local.kms_key_arn
+  log_retention_in_days = var.log_retention_in_days
+}
 
+module "checkout" {
+  source   = "../ecs-service"
+  for_each = { for svc in local.service_tiers.checkout : svc => local.service_inputs[svc] }
+
+  service      = each.key
+  environment  = var.environment
+  aws_region   = local.region
+  account_id   = local.account_id
+  boundary_arn = local.boundary_arn
+
+  cluster_arn   = aws_ecs_cluster.this.arn
+  cluster_name  = aws_ecs_cluster.this.name
+  namespace_arn = aws_service_discovery_http_namespace.this.arn
+
+  image              = each.value.image
+  ecr_repository_arn = each.value.ecr_repository_arn
+  cpu                = each.value.sizing.cpu
+  memory             = each.value.sizing.memory
+  desired_count      = each.value.sizing.desired_count
+  max_count          = each.value.sizing.max_count
+
+  environment_variables     = each.value.environment_variables
+  secrets                   = each.value.secrets
+  secret_arns               = each.value.secret_arns
+  task_policy_json          = each.value.task_policy_json
+  health_check_path         = each.value.health_check_path
+  health_check_start_period = each.value.start_period
+
+  subnet_ids            = local.app_subnet_ids
+  security_group_id     = each.value.security_group_id
+  target_group_arn      = each.value.target_group_arn
   kms_key_arn           = local.kms_key_arn
   log_retention_in_days = var.log_retention_in_days
 
-  # The target group must be attached to a listener before a service can use it.
-  depends_on = [aws_lb_listener.https]
+  depends_on = [module.backend]
+}
+
+module "frontend" {
+  source   = "../ecs-service"
+  for_each = { for svc in local.service_tiers.frontend : svc => local.service_inputs[svc] }
+
+  service      = each.key
+  environment  = var.environment
+  aws_region   = local.region
+  account_id   = local.account_id
+  boundary_arn = local.boundary_arn
+
+  cluster_arn   = aws_ecs_cluster.this.arn
+  cluster_name  = aws_ecs_cluster.this.name
+  namespace_arn = aws_service_discovery_http_namespace.this.arn
+
+  image              = each.value.image
+  ecr_repository_arn = each.value.ecr_repository_arn
+  cpu                = each.value.sizing.cpu
+  memory             = each.value.sizing.memory
+  desired_count      = each.value.sizing.desired_count
+  max_count          = each.value.sizing.max_count
+
+  environment_variables     = each.value.environment_variables
+  secrets                   = each.value.secrets
+  secret_arns               = each.value.secret_arns
+  task_policy_json          = each.value.task_policy_json
+  health_check_path         = each.value.health_check_path
+  health_check_start_period = each.value.start_period
+
+  subnet_ids            = local.app_subnet_ids
+  security_group_id     = each.value.security_group_id
+  target_group_arn      = each.value.target_group_arn
+  kms_key_arn           = local.kms_key_arn
+  log_retention_in_days = var.log_retention_in_days
+
+  # Callees must be registered first; the target group needs its listener.
+  depends_on = [module.backend, module.checkout, aws_lb_listener.https]
+}
+
+moved {
+  from = module.service["catalog"]
+  to   = module.backend["catalog"]
+}
+
+moved {
+  from = module.service["cart"]
+  to   = module.backend["cart"]
+}
+
+moved {
+  from = module.service["orders"]
+  to   = module.backend["orders"]
+}
+
+moved {
+  from = module.service["checkout"]
+  to   = module.checkout["checkout"]
+}
+
+moved {
+  from = module.service["ui"]
+  to   = module.frontend["ui"]
 }
