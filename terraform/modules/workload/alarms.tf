@@ -55,13 +55,13 @@ locals {
         description = "${svc} CPU above 85% (autoscaling at its limit?)"
         namespace   = "AWS/ECS", metric = "CPUUtilization", statistic = "Average"
         comparison  = "GreaterThanThreshold", threshold = 85
-        dimensions  = { ClusterName = aws_ecs_cluster.this.name, ServiceName = module.service[svc].service_name }
+        dimensions  = { ClusterName = aws_ecs_cluster.this.name, ServiceName = local.service_modules[svc].service_name }
       }
       "${svc}-memory" = {
         description = "${svc} memory above 85%"
         namespace   = "AWS/ECS", metric = "MemoryUtilization", statistic = "Average"
         comparison  = "GreaterThanThreshold", threshold = 85
-        dimensions  = { ClusterName = aws_ecs_cluster.this.name, ServiceName = module.service[svc].service_name }
+        dimensions  = { ClusterName = aws_ecs_cluster.this.name, ServiceName = local.service_modules[svc].service_name }
       }
     }]...),
     merge([for db, instance in aws_db_instance.this : {

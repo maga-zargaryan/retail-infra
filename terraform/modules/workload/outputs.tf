@@ -10,7 +10,7 @@ output "cluster_name" {
 
 output "service_names" {
   description = "ECS services."
-  value       = [for s in module.service : s.service_name]
+  value       = [for s in local.service_modules : s.service_name]
 }
 
 output "load_balancer_dns_name" {
