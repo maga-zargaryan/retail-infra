@@ -19,6 +19,15 @@ terraform/
     └── prod/          # state infra/prod, config terraform.tfvars
 ```
 
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/workload.md](docs/workload.md) | Every service's configuration, data stores, security groups, edge, alarms |
+| [docs/operations.md](docs/operations.md) | Deploy, release a version, inspect, destroy, common problems |
+
+Whole-project documentation: [retail-app/docs](https://github.com/maga-zargaryan/retail-app/tree/main/docs).
+
 ## Architecture
 
 ```text
