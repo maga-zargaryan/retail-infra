@@ -4,11 +4,11 @@ environment = "dev"
 # Release pins: bump one line (after `git tag <service>/vX.Y.Z` in retail-app) to
 # redeploy that service only. Promote to prod with the same change in prod/.
 service_versions = {
-  ui       = "1.0.0"
-  catalog  = "1.0.0"
-  cart     = "1.0.0"
-  checkout = "1.0.0"
-  orders   = "1.0.0"
+  ui       = "1.1.0"
+  catalog  = "1.1.0"
+  cart     = "1.1.0"
+  checkout = "1.1.0"
+  orders   = "1.1.0"
 }
 
 service_sizing = {
